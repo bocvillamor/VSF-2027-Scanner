@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>VSF 2027 Scanner — REV2</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171717;color:#fff;font:16px Arial,sans-serif;text-align:center}main{max-width:520px;margin:auto;padding:16px}h1{font-size:24px;margin:8px 0}.mode{color:#ffbf73;font-weight:bold;font-size:13px;margin:8px 0 18px}button{font:inherit;font-weight:bold;padding:14px;border:0;border-radius:8px;background:#1565c0;color:#fff;width:100%;margin:6px 0}button:disabled{background:#444;color:#aaa}#reader{width:100%;min-height:60px;margin:14px auto;border-radius:10px;overflow:hidden;background:#242424}#panel{background:#303030;padding:18px 12px;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}#panel.success{background:#175d34}#panel.error{background:#7b2020}#message{font-weight:bold;font-size:23px}#detail{margin-top:8px;line-height:1.45}#next{background:#137344}#stop{background:#505050}small{display:block;color:#ccc;line-height:1.45;margin-top:14px}
+</style>
+</head>
+<body><main>
+<h1>VSF 2027 SCANNER</h1>
+<div class="mode">REV2 — CAMERA TEST ONLY</div>
+<button id="start" disabled>START CAMERA</button>
+<div id="reader"></div>
+<div id="panel" role="status" aria-live="polite">
+<div id="message">LOADING SCANNER</div><div id="detail"></div>
+</div>
+<button id="next" disabled>SCAN NEXT QR CODE</button>
+<button id="stop" disabled>STOP CAMERA</button>
+<small>This test only checks camera access and QR recognition. It does not approve tickets, send QR contents to the admission server, or change any workbook.</small>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let scanner=null, running=false, busy=false, pending=false;
+function show(message,detail='',kind=''){el('panel').className=kind;el('message').textContent=message;el('detail').textContent=detail;}
+function controls(){el('start').disabled=running||pending||typeof Html5Qrcode==='undefined';el('stop').disabled=!running||pending;el('next').disabled=!running||!busy||pending;}
+function onDecoded(raw){
+ if(busy||pending||!running)return;
+ busy=true;
+ try{scanner.pause(true);}catch(e){}
+ const text=String(raw);
+ const secured=/ \| QST: [0-9a-f]{32}$/i.test(text);
+ const vsf=/^Name: .* \| Batch: .* \| Ref: /.test(text);
+ show('QR CODE READ',vsf?(secured?'VSF format detected — WITH QST':'VSF format detected — WITHOUT QST'):'QR recognized; not the expected VSF format.','success');
+ controls();
+}
+async function startCamera(){
+ if(running||pending)return;
+ pending=true;busy=false;controls();show('STARTING CAMERA');
+ try{
+  scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],verbose:false});
+  await scanner.start({facingMode:{ideal:'environment'}},{fps:12,qrbox:(w,h)=>{const n=Math.floor(Math.min(w,h)*.72);return {width:n,height:n};}},onDecoded,()=>{});
+  running=true;show('READY TO SCAN','Point the rear camera at a test QR code.');
+ }catch(e){running=false;try{scanner?.clear();}catch(_){}scanner=null;show('CAMERA UNAVAILABLE',String(e),'error');}
+ finally{pending=false;controls();}
+}
+async function stopCamera(){
+ if(!running||pending)return;
+ pending=true;controls();
+ try{await scanner.stop();scanner.clear();running=false;busy=false;scanner=null;show('CAMERA STOPPED');}
+ catch(e){show('CAMERA STOP ERROR',String(e),'error');}
+ finally{pending=false;controls();}
+}
+function nextScan(){
+ if(!running||!busy||pending)return;
+ try{scanner.resume();busy=false;show('READY TO SCAN','Point the rear camera at a test QR code.');}
+ catch(e){show('CAMERA RESUME ERROR',String(e),'error');}
+ controls();
+}
+window.addEventListener('DOMContentLoaded',()=>{
+ el('start').addEventListener('click',startCamera);el('stop').addEventListener('click',stopCamera);el('next').addEventListener('click',nextScan);
+ if(typeof Html5Qrcode==='undefined'){show('SCANNER LIBRARY UNAVAILABLE','Check your connection and reload.','error');return;}
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){show('CAMERA ACCESS UNAVAILABLE','Open the HTTPS GitHub Pages site in Chrome.','error');return;}
+ show('READY','Tap START CAMERA.');controls();
+});
+</script>
+</body></html>
