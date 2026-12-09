@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>VSF 2027 Scanner — REV3</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171717;color:#fff;font:16px Arial,sans-serif;text-align:center}main{max-width:520px;margin:auto;padding:16px}h1{font-size:24px;margin:8px 0}.mode{color:#ffbf73;font-weight:bold;font-size:13px;margin:8px 0 18px}button{font:inherit;font-weight:bold;padding:14px;border:0;border-radius:8px;background:#1565c0;color:#fff;width:100%;margin:6px 0}button:disabled{background:#444;color:#aaa}#reader{width:100%;min-height:60px;margin:14px auto;border-radius:10px;overflow:hidden;background:#242424}#panel{background:#303030;padding:18px 12px;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}#panel.success{background:#175d34}#panel.error{background:#7b2020}#message{font-weight:bold;font-size:23px}#detail{margin-top:8px;line-height:1.45}#next{background:#137344}#stop{background:#505050}small{display:block;color:#ccc;line-height:1.45;margin-top:14px}
+
+/* Compact portrait layout: scale the actual reader, not crop the video. */
+main{padding:10px 12px}
+h1{font-size:22px;margin:4px 0}
+.mode{margin:5px 0 8px}
+button{padding:12px;margin:4px 0}
+#reader{width:100%;max-width:min(260px,34vh);max-width:min(260px,34dvh);margin:8px auto}
+#panel{padding:12px 8px;margin:8px 0}
+#message{font-size:21px}
+#detail{font-size:14px;line-height:1.35;margin-top:5px}
+small{font-size:12px;margin-top:8px}
+</style>
+</head>
+<body><main>
+<h1>VSF 2027 SCANNER</h1>
+<div class="mode">REV3 — CONNECTION TEST</div>
+<button id="start" disabled>START CAMERA</button>
+<div id="reader"></div>
+<div id="panel" role="status" aria-live="polite">
+<div id="message">LOADING SCANNER</div><div id="detail"></div>
+</div>
+<button id="next" disabled>SCAN NEXT QR CODE</button>
+<button id="stop" disabled>STOP CAMERA</button>
+<small>Connection test: QR contents are sent directly to the private Apps Script backend. No tickets are admitted or changed.</small>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let scanner=null, running=false, busy=false, pending=false;
+const params=new URLSearchParams(location.hash.slice(1));
+const endpoint=params.get('endpoint')||'';
+const handoff=params.get('handoff')||'';
+const round=params.get('round')||'';
+const validSession=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint)&&/^[a-f0-9]{64}$/.test(handoff)&&/^ROUND-\d+$/.test(round);
+if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+function show(message,detail='',kind=''){el('panel').className=kind;el('message').textContent=message;el('detail').textContent=detail;}
+function controls(){el('start').disabled=!validSession||running||pending||typeof Html5Qrcode==='undefined';el('stop').disabled=!running||pending;el('next').disabled=!running||!busy||pending;}
+function onDecoded(raw){
+ if(busy||pending||!running||!validSession)return;
+ const startedAt=Date.now();
+ busy=true;
+ try{scanner.pause(true);}catch(e){}
+ show('CONNECTING','Sending QR to the private verification backend.');
+ controls();el('next').disabled=true;el('stop').disabled=true;
+ const form=document.createElement('form');
+ form.method='POST';form.action=endpoint;form.target='_self';
+ const fields={scanAction:'transportTest',handoff,round,raw:String(raw),requestId:crypto.randomUUID(),startedAt:String(startedAt)};
+ Object.entries(fields).forEach(([name,value])=>{const input=document.createElement('input');input.type='hidden';input.name=name;input.value=value;form.append(input);});
+ document.body.append(form);
+ try{form.submit();}catch(e){show('CONNECTION ERROR','No admission was attempted. Reopen the scanner from Apps Script.','error');el('stop').disabled=false;}
+}
+async function startCamera(){
+ if(!validSession||running||pending)return;
+ pending=true;busy=false;controls();show('STARTING CAMERA');
+ try{
+  scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],verbose:false});
+  await scanner.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>{const n=Math.floor(Math.min(w,h)*.72);return {width:n,height:n};}},onDecoded,()=>{});
+  running=true;show('READY TO SCAN','Point the rear camera at a test QR code.');
+ }catch(e){running=false;try{scanner?.clear();}catch(_){}scanner=null;show('CAMERA UNAVAILABLE',String(e),'error');}
+ finally{pending=false;controls();}
+}
+async function stopCamera(){
+ if(!running||pending)return;
+ pending=true;controls();
+ try{await scanner.stop();scanner.clear();running=false;busy=false;scanner=null;show('CAMERA STOPPED');}
+ catch(e){show('CAMERA STOP ERROR',String(e),'error');}
+ finally{pending=false;controls();}
+}
+function nextScan(){
+ if(!running||!busy||pending)return;
+ try{scanner.resume();busy=false;show('READY TO SCAN','Point the rear camera at a test QR code.');}
+ catch(e){show('CAMERA RESUME ERROR',String(e),'error');}
+ controls();
+}
+window.addEventListener('DOMContentLoaded',()=>{
+ el('start').addEventListener('click',startCamera);el('stop').addEventListener('click',stopCamera);el('next').addEventListener('click',nextScan);
+ if(typeof Html5Qrcode==='undefined'){show('SCANNER LIBRARY UNAVAILABLE','Check your connection and reload.','error');return;}
+ if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){show('CAMERA ACCESS UNAVAILABLE','Open the HTTPS GitHub Pages site in Chrome.','error');return;}
+ if(!validSession){show('SESSION REQUIRED','Open the private VSF Apps Script web app and use its scanner launch link.','error');controls();return;}
+ show('READY','Tap START CAMERA.');controls();
+});
+</script>
+</body></html>
