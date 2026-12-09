@@ -12,7 +12,7 @@
 </head>
 <body><main>
 <h1>VSF 2027 SCANNER</h1>
-<div class="mode">REV2 — CAMERA TEST ONLY</div>
+<div class="mode">REV2.1 — CAMERA TEST ONLY</div>
 <button id="start" disabled>START CAMERA</button>
 <div id="reader"></div>
 <div id="panel" role="status" aria-live="polite">
@@ -43,7 +43,7 @@ async function startCamera(){
  pending=true;busy=false;controls();show('STARTING CAMERA');
  try{
   scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],verbose:false});
-  await scanner.start({facingMode:{ideal:'environment'}},{fps:12,qrbox:(w,h)=>{const n=Math.floor(Math.min(w,h)*.72);return {width:n,height:n};}},onDecoded,()=>{});
+  await scanner.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>{const n=Math.floor(Math.min(w,h)*.72);return {width:n,height:n};}},onDecoded,()=>{});
   running=true;show('READY TO SCAN','Point the rear camera at a test QR code.');
  }catch(e){running=false;try{scanner?.clear();}catch(_){}scanner=null;show('CAMERA UNAVAILABLE',String(e),'error');}
  finally{pending=false;controls();}
